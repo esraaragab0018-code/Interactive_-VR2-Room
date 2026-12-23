@@ -1305,6 +1305,17 @@
       }
     });
 
+    // Keeps the camera inside the room: it can never end up outside the walls (room inner size x -3.2..3.2, z -5.5..-0.1)
+    AFRAME.registerComponent('keep-inside', {
+      schema: { x0: {default: -3.0}, x1: {default: 3.0}, z0: {default: -5.3}, z1: {default: -0.35}, y0: {default: 0.3}, y1: {default: 2.8} },
+      tick: function () {
+        var p = this.el.object3D.position, d = this.data;
+        p.x = Math.min(d.x1, Math.max(d.x0, p.x));
+        p.z = Math.min(d.z1, Math.max(d.z0, p.z));
+        p.y = Math.min(d.y1, Math.max(d.y0, p.y));
+      }
+    });
+
     // Reeded (half-round) oak wall cladding on the back wall behind the sofa: contiguous convex reeds with wood grain and a slight
     // tone variation from reed to reed, over a dark backing board, with a darker oak skirting rail at the floor.
     AFRAME.registerComponent('fluted-panel', {
@@ -1362,6 +1373,10 @@
 <body>
 <div id="panel">
   <button id="menuBtn">&#9776; Menu</button>
+  <button id="enter">Enter VR</button>
+  <button id="exit" hidden>Exit VR</button>
+  <button id="recenter" hidden>Recenter</button>
+  <span id="status"></span>
   <span id="design">
     <h4>Layout</h4>
     <button onclick="moveChair(-2.6)">Layout A</button>
@@ -1386,10 +1401,6 @@
     <button onclick="autoTour()">&#127909; Auto Tour</button>
     <button onclick="resetRoom()">Reset</button>
   </span>
-  <button id="enter">Enter VR</button>
-  <button id="exit" hidden>Exit VR</button>
-  <button id="recenter" hidden>Recenter</button>
-  <span id="status"></span>
 </div>
 
   <a-scene vr-mode-ui="enabled: false" background="color: #D9E8F0">
@@ -1667,7 +1678,7 @@
     <a-entity position="2.93 0 -5.1" olive-tree="potR: 0.25; potH: 0.60; spread: 0.3; maxX: 0.15"></a-entity>
 
     <!-- Camera: inside the room, looking at the sofa -->
-    <a-camera id="view" position="-0.5 1.6 -1.1" look-controls="magicWindowTrackingEnabled: false" wasd-controls="acceleration: 18"></a-camera>
+    <a-camera id="view" position="-0.5 1.6 -1.1" keep-inside look-controls="magicWindowTrackingEnabled: false" wasd-controls="acceleration: 18"></a-camera>
   </a-scene>
 <script>
 // ===================== DESIGN CONTROLS =====================
@@ -2031,114 +2042,6 @@ const menuBtn=document.querySelector('#menuBtn');
 menuBtn.addEventListener('click',()=>{const d=document.querySelector('#design');d.hidden=!d.hidden;});
 if(window.innerHeight<520)document.querySelector('#design').hidden=true;   // phones in landscape start with the menu closed
 if(scene.hasLoaded) setupVR(); else scene.addEventListener('loaded',setupVR);
-</script>
-<script>
-// ===== Morning mode: all lamps off, real sunlight through the window =====
-(function(){
-  const T=AFRAME.THREE, baseSetTime=window.setTime, baseReset=window.resetRoom;
-  Object.assign(TIMES.morning,{sky:'#CFE8FF',amb:'#EAF2FF',hemiS:'#F4F8FF',hemiG:'#D9C7A8',level:0.5,sunI:0});
-  let sun=null, wasMorning=false;
-
-  function setupSun(){
-    scene.renderer.shadowMap.enabled=true;
-    scene.renderer.shadowMap.type=T.PCFSoftShadowMap;
-    sun=new T.DirectionalLight('#FFE9BF',2.2);
-    sun.position.set(9.25,4.9,-3.6);          // outside the window (higher y = steeper rays)
-    sun.target.position.set(3.25,1.6,-3.0);   // centre of the window
-    sun.castShadow=true;
-    sun.shadow.mapSize.set(2048,2048);
-    Object.assign(sun.shadow.camera,{left:-7,right:7,top:7,bottom:-7,near:0.5,far:22});
-    sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.bias=-0.0005; sun.shadow.normalBias=0.02;
-    scene.object3D.add(sun, sun.target);
-    // walls and furniture block the sun; glass and the sheer curtain let it through
-    scene.object3D.traverse(o=>{
-      if(!o.isMesh)return;
-      const mats=[].concat(o.material);
-      o.castShadow=!mats.some(m=>m.transparent);
-      o.receiveShadow=true;
-      mats.forEach(m=>m.needsUpdate=true);
-    });
-  }
-
-  function applyLamps(morning){
-    const lamp=document.querySelector('#spiralLamp').components['spiral-lamp'];
-    const shelf=document.querySelector('#bookcase').components['built-in-bookcase'];
-    const bulb=document.querySelector('#pendantBulb').getObject3D('mesh');
-    const handled=[lamp.shadeMat,lamp.discMat,shelf.ledMat,bulb.material,
-                   document.querySelector('#tvScreen').getObject3D('mesh').material];
-
-    if(morning){setPendant(false);setLamp(false);setShelf(false);}
-    else if(wasMorning){setPendant(true);setLamp(true);setShelf(true);}
-    wasMorning=morning;
-
-    scene.object3D.traverse(o=>{
-      // ceiling and cabinet point lights
-      if(o.isPointLight){
-        const el=o.el;
-        if(el&&(el.id==='pendantLight'||el.id==='tvLight'||el.classList.contains('shelfLight')||el===lamp.lampLight))return;
-        const isWindow=Math.abs(o.getWorldPosition(new T.Vector3()).x-2.8)<0.01;
-        if(isWindow)o.intensity=morning?0.6:0.2;
-        else o.visible=!morning;
-      }
-      // glowing LED strips and spots
-      if(o.isMesh)[].concat(o.material).forEach(m=>{
-        if(!m.emissive||!m.emissive.getHex()||handled.includes(m))return;
-        if(m.userData.glow===undefined)m.userData.glow=m.emissiveIntensity;
-        m.emissiveIntensity=morning?0:m.userData.glow;
-      });
-    });
-  }
-
-  window.setTime=function(name){
-    baseSetTime(name);
-    if(!sun)return;
-    sun.visible=name==='morning';
-    applyLamps(name==='morning');
-  };
-  window.resetRoom=function(){baseReset();window.setTime('morning');};
-
-  function start(){setTimeout(()=>{setupSun();window.setTime('morning');},600);}
-  if(scene.hasLoaded)start(); else scene.addEventListener('loaded',start);
-})();
-</script>
-<script>
-// ===== Movie Night: play a film on the TV =====
-(function(){
-  const video=document.createElement('video');
-  video.loop=true; video.playsInline=true;
-  const baseTV=window.tvSet, baseMovie=window.movieNight;
-  let tex=null;
-
-  // button to choose the film file
-  const input=document.createElement('input');
-  input.type='file'; input.accept='video/*'; input.hidden=true;
-  const btn=document.createElement('button');
-  btn.textContent='?? Choose Film';
-  btn.onclick=()=>input.click();
-  input.onchange=()=>{
-    if(!input.files[0])return;
-    video.src=URL.createObjectURL(input.files[0]);
-    btn.textContent='? Film Ready';
-  };
-  document.querySelector('#design').append(btn,input);
-
-  window.tvSet=function(on,mode){
-    video.pause();
-    baseTV(on,mode);
-    if(!on||mode||!video.src)return;
-    clearInterval(tvTimer);               // stop the drawn screen
-    if(!tex){tex=new AFRAME.THREE.VideoTexture(video); tex.colorSpace=AFRAME.THREE.SRGBColorSpace;}
-    const m=document.querySelector('#tvScreen').getObject3D('mesh').material;
-    m.map=tex; m.emissiveMap=tex; m.needsUpdate=true;
-    video.play().catch(()=>{});
-  };
-
-  window.movieNight=function(){
-    if(video.src){video.play().catch(()=>{}); video.pause();}   // lets phones play sound later
-    baseMovie();
-  };
-})();
 </script>
 </body>
 </html>
