@@ -1305,10 +1305,39 @@
       }
     });
 
-    // Keeps the camera inside the room: it can never end up outside the walls (room inner size x -3.2..3.2, z -5.5..-0.1)
+    // On-screen arrows: hold a button to walk forward / back / left / right in the direction you are looking
+    AFRAME.registerComponent('dpad-walk', {
+      schema: { speed: {default: 1.7} },
+      init: function () {
+        var self = this;
+        this.keys = {f: 0, b: 0, l: 0, r: 0};
+        this.dir = new THREE.Vector3();
+        document.querySelectorAll('.dp[data-dir]').forEach(function (b) {
+          var d = b.dataset.dir;
+          var on = function (e) { e.preventDefault(); self.keys[d] = 1; b.classList.add('on'); };
+          var off = function () { self.keys[d] = 0; b.classList.remove('on'); };
+          b.addEventListener('pointerdown', on);
+          ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, off); });
+          b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        });
+      },
+      tick: function (t, dt) {
+        var k = this.keys, go = k.f - k.b, side = k.r - k.l;
+        if (!go && !side) return;
+        var o = this.el.object3D, d = this.dir, s = Math.min(dt, 100) / 1000 * this.data.speed;
+        o.getWorldDirection(d);
+        var fx = -d.x, fz = -d.z, len = Math.hypot(fx, fz) || 1;
+        fx /= len; fz /= len;
+        o.position.x += (fx * go + (-fz) * side) * s;
+        o.position.z += (fz * go + fx * side) * s;
+      }
+    });
+
+    // Keeps the camera inside the room: it can never end up outside the walls (room inner size x -3.2..3.2, z -2.7..2.7 around the centre 0,0,0)
     AFRAME.registerComponent('keep-inside', {
-      schema: { x0: {default: -3.0}, x1: {default: 3.0}, z0: {default: -5.3}, z1: {default: -0.35}, y0: {default: 0.3}, y1: {default: 2.8} },
+      schema: { x0: {default: -3.0}, x1: {default: 3.0}, z0: {default: -2.5}, z1: {default: 2.45}, y0: {default: 0.3}, y1: {default: 2.8} },
       tick: function () {
+        if (this.el.sceneEl.is('vr-mode')) return;   // the browser's own VR mode places the camera itself
         var p = this.el.object3D.position, d = this.data;
         p.x = Math.min(d.x1, Math.max(d.x0, p.x));
         p.z = Math.min(d.z1, Math.max(d.z0, p.z));
@@ -1368,6 +1397,13 @@
     #design h4{margin:4px 0 0;font:600 8px sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#9fb3c2}
     #panel button{padding:3px 2px;margin:0;width:100%;font-size:10px;line-height:1.15;cursor:pointer}
     #status{font:10px sans-serif;max-width:78px}
+    #hint{position:fixed;z-index:9997;top:8px;left:8px;max-width:calc(100vw - 120px);box-sizing:border-box;padding:9px 12px;border-radius:10px;background:rgba(61,78,80,.92);color:#fff;font:13px/1.35 sans-serif;transition:opacity .6s}
+    #hint.gone{opacity:0;pointer-events:none}
+    #dpad{position:fixed;z-index:9998;left:12px;bottom:14px;display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:6px;touch-action:none;-webkit-user-select:none;user-select:none}
+    .dp{border:1px solid rgba(255,255,255,.35);border-radius:12px;background:rgba(40,62,52,.85);color:#fff;font:22px sans-serif;padding:0;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+    .dp.on{background:rgba(80,125,100,.95)}
+    .dp-f{grid-column:2;grid-row:1}.dp-l{grid-column:1;grid-row:2}.dp-b{grid-column:2;grid-row:2}.dp-r{grid-column:3;grid-row:2}
+    .dp-reset{grid-column:2;grid-row:3;font:700 11px sans-serif}
   </style>
 </head>
 <body>
@@ -1399,17 +1435,28 @@
     <button onclick="newYear()">&#127881; New Year</button>
     <button onclick="movieNight()">&#127916; Movie Night</button>
     <button onclick="autoTour()">&#127909; Auto Tour</button>
-    <button onclick="resetRoom()">Reset</button>
+    <button onclick="resetRoom()">Reset Room</button>
   </span>
 </div>
+<div id="hint">Drag to look around &middot; Hold arrows to walk &middot; On desktop: W A S D</div>
+<div id="dpad">
+  <button class="dp dp-f" data-dir="f" aria-label="Forward">&#8593;</button>
+  <button class="dp dp-l" data-dir="l" aria-label="Left">&#8592;</button>
+  <button class="dp dp-b" data-dir="b" aria-label="Back">&#8595;</button>
+  <button class="dp dp-r" data-dir="r" aria-label="Right">&#8594;</button>
+  <button class="dp dp-reset" id="dpReset">RESET</button>
+</div>
 
-  <a-scene vr-mode-ui="enabled: false" background="color: #D9E8F0">
+  <a-scene background="color: #D9E8F0">
 
     <!-- Lights -->
     <a-entity id="ambient" light="type: ambient; color: #FFF0DA; intensity: 0.9"></a-entity>
     <a-entity id="hemi" light="type: hemisphere; color: #FFF6E8; groundColor: #E3D5BE; intensity: 0.5"></a-entity>
     <!-- Sun coming in through the window (colour and angle change with the time of day) -->
     <a-entity id="sun" position="6 3.5 -3" light="type: directional; color: #FFF4D6; intensity: 0.3"></a-entity>
+
+    <!-- ROOM ROOT: the whole room is moved 2.8 m in z, so the centre of its floor is exactly the point 0,0,0 -->
+    <a-entity id="roomRoot" position="0 0 2.8">
 
     <!-- Floor -->
     <a-box position="0 -0.05 -2.8" width="6.5" height="0.1" depth="5.6" color="#E3D5BE"></a-box>
@@ -1677,8 +1724,11 @@
          maxX keeps the leaves 6 cm away from the right wall; the branches lean toward the room instead. -->
     <a-entity position="2.93 0 -5.1" olive-tree="potR: 0.25; potH: 0.60; spread: 0.3; maxX: 0.15"></a-entity>
 
-    <!-- Camera: inside the room, looking at the sofa -->
-    <a-camera id="view" position="-0.5 1.6 -1.1" keep-inside look-controls="magicWindowTrackingEnabled: false" wasd-controls="acceleration: 18"></a-camera>
+    </a-entity>
+    <!-- end of ROOM ROOT -->
+
+    <!-- Camera: inside the room, looking at the sofa (world coordinates: the room centre is 0,0,0) -->
+    <a-camera id="view" position="0 1.6 0" keep-inside dpad-walk look-controls="magicWindowTrackingEnabled: false" wasd-controls="acceleration: 18"></a-camera>
   </a-scene>
 <script>
 // ===================== DESIGN CONTROLS =====================
@@ -1872,7 +1922,7 @@ function confetti(){
   const mesh=new T.InstancedMesh(new T.BoxGeometry(0.05,0.006,0.08),new T.MeshStandardMaterial({color:'#ffffff',roughness:0.6,side:T.DoubleSide}),N);
   const pal=['#FFD24A','#E63946','#2EC4B6','#FFFFFF','#F06CA7','#6C8CFF','#FF8A3D'], col=new T.Color(), d=new T.Object3D(), P=[];
   for(let i=0;i<N;i++){
-    P.push({x:-2.6+Math.random()*5.2,y:3.0+Math.random()*1.2,z:-5.0+Math.random()*3.8,vy:-(0.6+Math.random()*0.8),
+    P.push({x:-2.6+Math.random()*5.2,y:3.0+Math.random()*1.2,z:-2.2+Math.random()*3.8,vy:-(0.6+Math.random()*0.8),
             ph:Math.random()*6.28,sw:0.15+Math.random()*0.35,ox:0,rx:Math.random()*6.28,ry:Math.random()*6.28,
             sx:(Math.random()-.5)*8,sy:(Math.random()-.5)*8});
     col.set(pal[i%pal.length]); mesh.setColorAt(i,col);
@@ -1941,17 +1991,17 @@ function movieNight(){
   stopTour();
   setCurtains(true,2200);
   fadeLevel(0.2,2500);
-  flyTo(-0.5,1.15,-4.6,Math.PI,0.12,3000);
+  flyTo(-0.5,1.15,-1.8,Math.PI,0.12,3000);
   tourTimers.push(setTimeout(()=>tvSet(true),2500));
 }
 function autoTour(){
   stopTour(); tvSet(false); fadeLevel(TIMES[timeMode].level,800);
   const stops=[
-    [-0.5,1.6,-1.2,0,-0.1],
-    [-1.5,1.6,-2.8,Math.PI/2,0],
-    [1.0,1.6,-3.0,-Math.PI/2,0],
-    [-0.5,1.6,-4.0,Math.PI,0.05],
-    [-0.5,1.6,-1.1,0,0]
+    [0,1.6,0.9,0,-0.05],
+    [-1.5,1.6,0.0,Math.PI/2,0],
+    [1.0,1.6,-0.2,-Math.PI/2,0],
+    [-0.5,1.6,-1.2,Math.PI,0.05],
+    [0,1.6,0,0,0]
   ];
   stops.forEach((s,i)=>tourTimers.push(setTimeout(()=>{
     flyTo(s[0],s[1],s[2],s[3],s[4],3200);
@@ -1962,7 +2012,7 @@ function autoTour(){
 function newYear(){
   stopTour(); clearConfetti();
   setCurtains(true,1800); fadeLevel(0.25,1800);
-  flyTo(-0.5,1.15,-4.6,Math.PI,0.12,3000);
+  flyTo(-0.5,1.15,-1.8,Math.PI,0.12,3000);
   tourTimers.push(setTimeout(()=>tvSet(true,'ny'),2800));
 }
 function resetRoom(){
@@ -1974,7 +2024,7 @@ function resetRoom(){
   setTime('morning');
   setPendant(true); setLamp(true); setShelf(true);
   tvSet(false);
-  flyTo(-0.5,1.6,-1.1,0,0,1200);
+  flyTo(0,1.6,0,0,0,1200);
 }
 
 // ===================== MOBILE VR =====================
@@ -2021,7 +2071,7 @@ function setupVR(){
     view.setAttribute('look-controls','enabled',false);
     view.setAttribute('wasd-controls','enabled',false);
     active=true;
-    document.querySelector('#design').hidden=true; document.querySelector('#menuBtn').hidden=true;
+    document.querySelector('#design').hidden=true; document.querySelector('#menuBtn').hidden=true; document.querySelector('#dpad').hidden=true; document.querySelector('#hint').hidden=true;
     enterBtn.hidden=true; exitBtn.hidden=false; recBtn.hidden=false;
     statusEl.textContent='Waiting for sensor data; hold phone horizontally';
     window.addEventListener('deviceorientation',orientation);
@@ -2033,15 +2083,101 @@ function setupVR(){
     view.object3D.quaternion.copy(saved.rotation);
     view.setAttribute('look-controls','enabled',true);
     view.setAttribute('wasd-controls','enabled',true);
-    document.querySelector('#design').hidden=false; document.querySelector('#menuBtn').hidden=false;
+    document.querySelector('#design').hidden=false; document.querySelector('#menuBtn').hidden=false; document.querySelector('#dpad').hidden=false;
     enterBtn.hidden=false; exitBtn.hidden=true; recBtn.hidden=true;
     statusEl.textContent='Normal view';
   });
 }
+document.querySelector('#dpReset').addEventListener('click',()=>{stopTour();flyTo(0,1.6,0,0,0,900);});   // back to the middle of the room
+setTimeout(()=>document.querySelector('#hint').classList.add('gone'),9000);
 const menuBtn=document.querySelector('#menuBtn');
 menuBtn.addEventListener('click',()=>{const d=document.querySelector('#design');d.hidden=!d.hidden;});
-if(window.innerHeight<520)document.querySelector('#design').hidden=true;   // phones in landscape start with the menu closed
+if(window.innerHeight<520||window.innerWidth<520)document.querySelector('#design').hidden=true;   // phones start with the design menu closed (Menu button opens it)
 if(scene.hasLoaded) setupVR(); else scene.addEventListener('loaded',setupVR);
+</script>
+<script>
+// ===== Morning: all lights off + soft sun rays through the window =====
+TIMES.morning.level = 0.8;
+TIMES.morning.sun = '#FFE2A8';
+TIMES.morning.sunI = 0.6;
+
+function setAllLights(on){
+  if(!on){ setPendant(false); setLamp(false); setShelf(false); }
+  scene.object3D.traverse(o=>{
+    if(o.isPointLight){
+      const e=o.parent&&o.parent.el;
+      if(e){
+        const x=e.getAttribute('position').x;
+        // window light = daylight; pendant, side lamp and shelves have their own buttons
+        if(x===2.8||e.id==='pendantLight'||e.classList.contains('shelfLight')||e.parentNode.id==='spiralLamp')return;
+      }
+      o.visible=on;
+    }
+    if(o.isMesh && !(o.el&&o.el.id==='tvScreen')){
+      [].concat(o.material).forEach(m=>{
+        if(!m.emissive)return;
+        if(on){ if(m.userData.ei!==undefined) m.emissiveIntensity=m.userData.ei; }
+        else if(m.emissiveIntensity>0){ m.userData.ei=m.emissiveIntensity; m.emissiveIntensity=0; }
+      });
+    }
+  });
+  if(on){ setPendant(true); setLamp(true); setShelf(true); }
+}
+
+let sunRays=null;
+function buildSunRays(){
+  const T=AFRAME.THREE, g=new T.Group();
+  // where a ray starting at the window lands on the floor
+  const hit=(y,z)=>{const d=(y-0.022)/0.75; return [3.2-d, 0.022, z-0.15*d];};
+  function quad(a,b,c,d,far,op){
+    const geo=new T.BufferGeometry(), v=[a,b,c,a,c,d], k=[1,1,far,1,far,far];
+    geo.setAttribute('position',new T.Float32BufferAttribute(v.flat(),3));
+    geo.setAttribute('color',new T.Float32BufferAttribute(k.flatMap(x=>[x,x,x]),3));
+    g.add(new T.Mesh(geo,new T.MeshBasicMaterial({color:'#FFD58A',vertexColors:true,transparent:true,
+      opacity:op,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide})));
+  }
+  [[-3.72,-3.06],[-2.94,-2.28]].forEach(([z1,z2])=>{       // the two window sashes
+    const w=[[3.19,0.95,z1],[3.19,0.95,z2],[3.19,2.25,z2],[3.19,2.25,z1]];
+    const f=w.map(p=>hit(p[1],p[2]));
+    for(let i=0;i<4;i++){const j=(i+1)%4; quad(w[i],w[j],f[j],f[i],0,0.05);}      // beam
+    quad(f[0],f[1],f[2],f[3],1,0.12);                                             // floor patch
+  });
+  document.querySelector('#roomRoot').object3D.add(g);
+  return g;
+}
+function setSunRays(on){
+  if(!sunRays){ if(!on)return; sunRays=buildSunRays(); }
+  sunRays.visible=on;
+}
+
+const oldSetTime=setTime, oldSetCurtains=setCurtains, oldReset=resetRoom;
+setCurtains=function(closed,dur){
+  oldSetCurtains(closed,dur);
+  setSunRays(!closed && timeMode==='morning');
+};
+setTime=function(name){
+  oldSetTime(name);
+  const morning=name==='morning';
+  if(morning){ stopTour(); clearConfetti(); tvSet(false); setCurtains(false,1600); }
+  setAllLights(!morning);
+  setSunRays(morning);
+};
+resetRoom=function(){
+  oldReset();                      // then restore the room as it first opens
+  setAllLights(true); setSunRays(false); fadeLevel(1,800);
+  document.querySelector('#sun').setAttribute('light','intensity',0.3);
+};
+</script>
+<script>
+// ???? VR ???? ??? ????? ?? Enter VR ???? ???
+document.addEventListener('click', function(e){
+  if(!e.target.closest('.a-enter-vr-button')) return;
+  const enter=document.querySelector('#enter');
+  if(!enter) return;
+  e.preventDefault();
+  e.stopPropagation();   // ???? ??? VR ?????? ???? A-Frame
+  enter.click();
+}, true);
 </script>
 </body>
 </html>
