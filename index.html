@@ -2180,15 +2180,5 @@ document.addEventListener('click', function(e){
 }, true);
 </script>
   <script>
-// زرار VR اللي تحت يشتغل زي Enter VR اللي فوق
-document.addEventListener('click', function(e){
-  if(!e.target.closest('.a-enter-vr-button')) return;
-  const enter=document.querySelector('#enter');
-  if(!enter) return;
-  e.preventDefault();
-  e.stopPropagation();   // يمنع وضع VR الأصلي بتاع A-Frame
-  enter.click();
-}, true);
-</script>
 </body>
 </html>
